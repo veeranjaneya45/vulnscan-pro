@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>VulnScan Pro</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+</head>
+<body>
+
+  <div class="blob blob1"></div>
+  <div class="blob blob2"></div>
+  <div class="blob blob3"></div>
+
+  <div class="container">
+
+    <!-- Header -->
+    <header class="header">
+      <div class="logo">
+        <i class="fas fa-biohazard"></i>
+        <span>VulnScan <span class="pro">Pro</span></span>
+      </div>
+      <p class="tagline">Web & Network Vulnerability Scanner · Ethical Use Only</p>
+    </header>
+
+    <!-- Scan Card -->
+    <div class="main-card">
+      <h1>Scan for <span class="gradient-text">Vulnerabilities</span></h1>
+      <p class="subtitle">Enter a URL or IP address to run a full security assessment</p>
+
+      <div class="input-section">
+        <div class="input-wrapper">
+          <i class="fas fa-globe input-icon"></i>
+          <input type="text" id="targetInput" placeholder="e.g. example.com or 192.168.1.1" autocomplete="off"/>
+          <span class="input-hint" id="inputHint"></span>
+        </div>
+        <button class="scan-btn" id="scanBtn" onclick="startScan()">
+          <i class="fas fa-radar"></i> Start Scan
+        </button>
+      </div>
+
+      <div class="disclaimer">
+        <i class="fas fa-triangle-exclamation"></i>
+        Only scan systems you own or have explicit permission to test. Unauthorized scanning is illegal.
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div class="loading-card" id="loadingCard" style="display:none">
+      <div class="scanner-animation">
+        <div class="scanner-ring ring1"></div>
+        <div class="scanner-ring ring2"></div>
+        <div class="scanner-ring ring3"></div>
+        <i class="fas fa-biohazard scanner-icon"></i>
+      </div>
+      <h3 id="loadingTitle">Scanning target...</h3>
+      <div class="loading-steps" id="loadingSteps">
+        <div class="lstep" id="ls1"><i class="fas fa-circle-notch fa-spin"></i> Checking security headers</div>
+        <div class="lstep" id="ls2"><i class="fas fa-clock"></i> Verifying SSL certificate</div>
+        <div class="lstep" id="ls3"><i class="fas fa-clock"></i> Scanning sensitive files</div>
+        <div class="lstep" id="ls4"><i class="fas fa-clock"></i> Probing open ports</div>
+        <div class="lstep" id="ls5"><i class="fas fa-clock"></i> DNS & network analysis</div>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div id="resultsSection" style="display:none">
+
+      <!-- Risk Overview -->
+      <div class="risk-card" id="riskCard">
+        <div class="risk-left">
+          <div class="risk-score-circle" id="riskCircle">
+            <span id="riskScoreNum">0</span>
+            <small>risk score</small>
+          </div>
+        </div>
+        <div class="risk-right">
+          <div class="risk-label" id="riskLabel">-</div>
+          <div class="risk-target" id="riskTarget">-</div>
+          <div class="risk-time" id="riskTime">-</div>
+          <div class="severity-pills" id="severityPills"></div>
+        </div>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div class="filter-tabs">
+        <button class="tab active" onclick="filterResults('all', this)">All</button>
+        <button class="tab" onclick="filterResults('vulnerable', this)">Vulnerable</button>
+        <button class="tab" onclick="filterResults('safe', this)">Safe</button>
+        <button class="tab" onclick="filterResults('info', this)">Info</button>
+        <button class="export-btn" onclick="exportReport()"><i class="fas fa-download"></i> Export</button>
+      </div>
+
+      <!-- Results List -->
+      <div id="resultsList" class="results-list"></div>
+
+    </div>
+
+  </div>
+
+  <footer>
+    <p>VulnScan Pro © 2026 · <strong>For ethical security testing only</strong></p>
+  </footer>
+
+<script>
+  let allResults = [];
+  let scanData = {};
+
+  // ── Detect input type ──
+  document.getElementById('targetInput').addEventListener('input', function() {
+    const val = this.value.trim();
+    const hint = document.getElementById('inputHint');
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(val)) {
+      hint.textContent = 'IP Address detected';
+      hint.className = 'input-hint ip';
+    } else if (val.length > 2) {
+      hint.textContent = 'Domain detected';
+      hint.className = 'input-hint domain';
+    } else {
+      hint.textContent = '';
+    }
+  });
+
+  // ── Animate loading steps ──
+  function animateSteps() {
+    const steps = ['ls1','ls2','ls3','ls4','ls5'];
+    const labels = [
+      'Checking security headers...',
+      'Verifying SSL certificate...',
+      'Scanning sensitive files...',
+      'Probing open ports...',
+      'DNS & network analysis...'
+    ];
+    steps.forEach((id, i) => {
+      setTimeout(() => {
+        if (i > 0) {
+          const prev = document.getElementById(steps[i-1]);
+          prev.innerHTML = `<i class="fas fa-circle-check done"></i> ${labels[i-1].replace('...', '')}`;
+          prev.classList.add('done');
+        }
+        const el = document.getElementById(id);
+        el.innerHTML = `<i class="fas fa-circle-notch fa-spin"></i> ${labels[i]}`;
+        el.classList.add('active');
+        document.getElementById('loadingTitle').textContent = labels[i];
+      }, i * 1800);
+    });
+  }
+
+  // ── Start scan ──
+  async function startScan() {
+    const target = document.getElementById('targetInput').value.trim();
+    if (!target) { alert('Please enter a target URL or IP!'); return; }
+
+    // Show loading
+    document.getElementById('loadingCard').style.display = 'block';
+    document.getElementById('resultsSection').style.display = 'none';
+    document.getElementById('scanBtn').disabled = true;
+    document.getElementById('scanBtn').innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Scanning...';
+
+    // Reset steps
+    ['ls1','ls2','ls3','ls4','ls5'].forEach(id => {
+      const el = document.getElementById(id);
+      el.className = 'lstep';
+      el.innerHTML = `<i class="fas fa-clock"></i> ${el.textContent.trim()}`;
+    });
+    animateSteps();
+
+    try {
+      const res = await fetch('/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target })
+      });
+      const data = await res.json();
+      scanData = data;
+      allResults = data.results || [];
+
+      setTimeout(() => {
+        document.getElementById('loadingCard').style.display = 'none';
+        displayResults(data);
+        document.getElementById('scanBtn').disabled = false;
+        document.getElementById('scanBtn').innerHTML = '<i class="fas fa-radar"></i> Start Scan';
+      }, 9500);
+
+    } catch (err) {
+      alert('Scan failed: ' + err.message);
+      document.getElementById('loadingCard').style.display = 'none';
+      document.getElementById('scanBtn').disabled = false;
+      document.getElementById('scanBtn').innerHTML = '<i class="fas fa-radar"></i> Start Scan';
+    }
+  }
+
+  // ── Display results ──
+  function displayResults(data) {
+    document.getElementById('resultsSection').style.display = 'block';
+
+    // Risk card
+    const circle = document.getElementById('riskCircle');
+    circle.style.borderColor = data.risk_color;
+    circle.style.boxShadow = `0 0 30px ${data.risk_color}55`;
+    document.getElementById('riskScoreNum').textContent = data.risk_score;
+    document.getElementById('riskScoreNum').style.color = data.risk_color;
+    const label = document.getElementById('riskLabel');
+    label.textContent = data.risk_label;
+    label.style.color = data.risk_color;
+    document.getElementById('riskTarget').textContent = '🎯 ' + data.target;
+    document.getElementById('riskTime').textContent = '🕐 ' + data.scan_time;
+
+    // Severity pills
+    const s = data.summary;
+    document.getElementById('severityPills').innerHTML = `
+      ${s.critical > 0 ? `<span class="pill critical">${s.critical} Critical</span>` : ''}
+      ${s.high > 0 ? `<span class="pill high">${s.high} High</span>` : ''}
+      ${s.medium > 0 ? `<span class="pill medium">${s.medium} Medium</span>` : ''}
+      ${s.low > 0 ? `<span class="pill low">${s.low} Low</span>` : ''}
+      <span class="pill safe">${s.safe} Safe</span>
+    `;
+
+    renderResults(allResults);
+  }
+
+  // ── Render result cards ──
+  function renderResults(results) {
+    const list = document.getElementById('resultsList');
+    if (!results.length) {
+      list.innerHTML = '<p class="empty-msg">No results to show.</p>';
+      return;
+    }
+
+    const sevOrder = { critical: 0, high: 1, medium: 2, low: 3, none: 4 };
+    results.sort((a, b) => (sevOrder[a.severity] ?? 5) - (sevOrder[b.severity] ?? 5));
+
+    list.innerHTML = results.map(r => {
+      const icons = {
+        critical: 'fas fa-skull-crossbones',
+        high: 'fas fa-triangle-exclamation',
+        medium: 'fas fa-circle-exclamation',
+        low: 'fas fa-info-circle',
+        none: 'fas fa-circle-check'
+      };
+      const icon = r.status === 'safe' || r.status === 'info'
+        ? 'fas fa-circle-check'
+        : (icons[r.severity] || 'fas fa-circle-info');
+
+      return `
+        <div class="result-card ${r.severity} ${r.status}">
+          <div class="result-icon ${r.severity} ${r.status}">
+            <i class="${icon}"></i>
+          </div>
+          <div class="result-body">
+            <div class="result-header-row">
+              <span class="result-type">${r.type}</span>
+              ${r.severity !== 'none'
+                ? `<span class="result-badge ${r.severity}">${r.severity.toUpperCase()}</span>`
+                : `<span class="result-badge safe-badge">SAFE</span>`}
+            </div>
+            <div class="result-name">${r.name}</div>
+            <div class="result-desc">${r.description}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // ── Filter tabs ──
+  function filterResults(type, btn) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+    if (type === 'all') renderResults(allResults);
+    else if (type === 'vulnerable') renderResults(allResults.filter(r => r.status === 'vulnerable' || r.status === 'error'));
+    else if (type === 'safe') renderResults(allResults.filter(r => r.status === 'safe'));
+    else renderResults(allResults.filter(r => r.status === 'info'));
+  }
+
+  // ── Export report ──
+  function exportReport() {
+    if (!scanData.target) return;
+    const s = scanData.summary;
+    let txt = `VULNSCAN PRO — SECURITY REPORT\n`;
+    txt += `${'='.repeat(50)}\n`;
+    txt += `Target  : ${scanData.target}\n`;
+    txt += `Scan    : ${scanData.scan_time}\n`;
+    txt += `Risk    : ${scanData.risk_label} (Score: ${scanData.risk_score})\n`;
+    txt += `${'='.repeat(50)}\n\n`;
+    txt += `SUMMARY\nCritical: ${s.critical} | High: ${s.high} | Medium: ${s.medium} | Low: ${s.low} | Safe: ${s.safe}\n\n`;
+    txt += `DETAILED FINDINGS\n${'-'.repeat(50)}\n`;
+    allResults.forEach(r => {
+      txt += `[${(r.severity || 'info').toUpperCase()}] ${r.name}\n`;
+      txt += `Type: ${r.type}\nDetails: ${r.description}\n\n`;
+    });
+    const blob = new Blob([txt], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vulnscan_${scanData.hostname}_${Date.now()}.txt`;
+    a.click();
+  }
+
+  // ── Enter key ──
+  document.getElementById('targetInput').addEventListener('keypress', e => {
+    if (e.key === 'Enter') startScan();
+  });
+</script>
+
+</body>
+</html>
